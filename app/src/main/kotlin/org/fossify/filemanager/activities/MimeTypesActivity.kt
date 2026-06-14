@@ -133,11 +133,10 @@ class MimeTypesActivity : SimpleActivity(), ItemOperationsListener {
     override fun selectedPaths(paths: ArrayList<String>) {}
 
     fun searchQueryChanged(text: String) {
-        val normalizedText = text.normalizeString()
-        val searchNormalizedText = normalizedText.trim()
-        lastSearchedText = searchNormalizedText
+        val searchText = text.trim()
+        lastSearchedText = searchText
         when {
-            searchNormalizedText.isEmpty() -> {
+            searchText.isEmpty() -> {
                 binding.apply {
                     mimetypesFastscroller.beVisible()
                     getRecyclerAdapter()?.updateItems(storedItems)
@@ -146,7 +145,7 @@ class MimeTypesActivity : SimpleActivity(), ItemOperationsListener {
                 }
             }
 
-            searchNormalizedText.length == 1 -> {
+            searchText.length == 1 -> {
                 binding.apply {
                     mimetypesFastscroller.beGone()
                     mimetypesPlaceholder.beVisible()
@@ -156,13 +155,11 @@ class MimeTypesActivity : SimpleActivity(), ItemOperationsListener {
 
             else -> {
                 ensureBackgroundThread {
-                    if (lastSearchedText != searchNormalizedText) {
+                    if (lastSearchedText != searchText) {
                         return@ensureBackgroundThread
                     }
 
-                    val listItems = storedItems.filter {
-                        it.name.normalizeString().contains(searchNormalizedText, true)
-                    } as ArrayList<ListItem>
+                    val listItems = storedItems.filter { it.name.contains(searchText, true) } as ArrayList<ListItem>
 
                     runOnUiThread {
                         getRecyclerAdapter()?.updateItems(listItems, text)

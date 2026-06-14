@@ -722,6 +722,7 @@ class ItemsAdapter(
                 ZipInputStream(BufferedInputStream(activity.getFileInputStreamSync(path)))
             zipInputStream.use {
                 try {
+                    val directories = mutableListOf<Pair<String, LocalFileHeader>>()
                     var entry = zipInputStream.nextEntry
                     val zipFileName = path.getFilenameFromPath()
                     val newFolderName = zipFileName.subSequence(0, zipFileName.length - 4)
@@ -740,7 +741,9 @@ class ItemsAdapter(
                             if (activity.getIsPathDirectory(path)) {
                                 activity.deleteFolderBg(fileDirItem, false) {
                                     if (it) {
-                                        extractEntry(newPath, entry, zipInputStream)
+                                        extractEntry(newPath, entry, zipInputStream)?.let { dir ->
+                                            directories.add(dir)
+                                        }
                                     } else {
                                         callback(false)
                                     }
@@ -748,18 +751,24 @@ class ItemsAdapter(
                             } else {
                                 activity.deleteFileBg(fileDirItem, false, false) {
                                     if (it) {
-                                        extractEntry(newPath, entry, zipInputStream)
+                                        extractEntry(newPath, entry, zipInputStream)?.let { dir ->
+                                            directories.add(dir)
+                                        }
                                     } else {
                                         callback(false)
                                     }
                                 }
                             }
                         } else if (!doesPathExist) {
-                            extractEntry(newPath, entry, zipInputStream)
+                            extractEntry(newPath, entry, zipInputStream)?.let { dir ->
+                                directories.add(dir)
+                            }
                         }
 
                         entry = zipInputStream.nextEntry
                     }
+                    directories.sortedByDescending { it.first.length }
+                        .forEach { (dirPath, entry) -> File(dirPath).setLastModified(entry) }
                     callback(true)
                 } catch (e: Exception) {
                     activity.showErrorToast(e)
@@ -773,12 +782,15 @@ class ItemsAdapter(
         newPath: String,
         entry: LocalFileHeader,
         zipInputStream: ZipInputStream
-    ) {
-        if (entry.isDirectory) {
+    ): Pair<String, LocalFileHeader>? {
+        return if (entry.isDirectory) {
             if (!activity.createDirectorySync(newPath) && !activity.getDoesFilePathExist(newPath)) {
                 val error =
                     String.format(activity.getString(R.string.could_not_create_file), newPath)
                 activity.showErrorToast(error)
+                null
+            } else {
+                newPath to entry
             }
         } else {
             val fos = activity.getFileOutputStreamSync(newPath, newPath.getMimeType())
@@ -786,6 +798,7 @@ class ItemsAdapter(
                 zipInputStream.copyTo(fos)
                 File(newPath).setLastModified(entry)
             }
+            null
         }
     }
 

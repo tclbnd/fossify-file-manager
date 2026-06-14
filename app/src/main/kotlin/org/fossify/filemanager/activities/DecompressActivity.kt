@@ -155,6 +155,7 @@ class DecompressActivity : SimpleActivity() {
                 zipInputStream.setPassword(password?.toCharArray())
             }
             val buffer = ByteArray(1024)
+            val directories = mutableListOf<Pair<File, LocalFileHeader>>()
 
             zipInputStream.use {
                 while (true) {
@@ -170,6 +171,13 @@ class DecompressActivity : SimpleActivity() {
                     }
 
                     if (entry.isDirectory) {
+                        createDirectorySync(newPath)
+                        val dirFile = File(newPath)
+                        val isVulnerableForZipPathTraversal = !dirFile.canonicalPath.startsWith(parent)
+                        if (isVulnerableForZipPathTraversal) {
+                            continue
+                        }
+                        directories.add(dirFile to entry)
                         continue
                     }
 
@@ -193,6 +201,9 @@ class DecompressActivity : SimpleActivity() {
                     fos!!.close()
                     outputFile.setLastModified(entry)
                 }
+
+                directories.sortedByDescending { it.first.path.length }
+                    .forEach { (file, entry) -> file.setLastModified(entry) }
 
                 toast(R.string.decompression_successful)
                 finish()

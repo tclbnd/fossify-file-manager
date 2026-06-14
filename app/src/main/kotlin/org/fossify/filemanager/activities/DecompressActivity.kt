@@ -26,6 +26,7 @@ import org.fossify.filemanager.R
 import org.fossify.filemanager.adapters.DecompressItemsAdapter
 import org.fossify.filemanager.databinding.ActivityDecompressBinding
 import org.fossify.filemanager.extensions.config
+import org.fossify.filemanager.extensions.lastModifiedOrCurrentTimeMillis
 import org.fossify.filemanager.extensions.setLastModified
 import org.fossify.filemanager.models.ListItem
 import java.io.BufferedInputStream
@@ -155,6 +156,7 @@ class DecompressActivity : SimpleActivity() {
                 zipInputStream.setPassword(password?.toCharArray())
             }
             val buffer = ByteArray(1024)
+            val directoriesToTimestamp = ArrayList<Pair<File, Long>>()
 
             zipInputStream.use {
                 while (true) {
@@ -169,14 +171,20 @@ class DecompressActivity : SimpleActivity() {
                         }
                     }
 
-                    if (entry.isDirectory) {
-                        continue
-                    }
-
                     val outputFile = File(newPath)
 
                     val isVulnerableForZipPathTraversal = !outputFile.canonicalPath.startsWith(parent)
                     if (isVulnerableForZipPathTraversal) {
+                        continue
+                    }
+
+                    if (entry.isDirectory) {
+                        if (!getDoesFilePathExist(newPath)) {
+                            createDirectorySync(newPath)
+                        }
+                        // Defer setting the timestamp until all children are written,
+                        // otherwise writing into this folder refreshes its modified time.
+                        directoriesToTimestamp.add(outputFile to entry.lastModifiedOrCurrentTimeMillis)
                         continue
                     }
 
@@ -193,6 +201,12 @@ class DecompressActivity : SimpleActivity() {
                     fos!!.close()
                     outputFile.setLastModified(entry)
                 }
+
+                // Apply folder timestamps deepest-first so a parent is never
+                // refreshed by a later write to one of its children.
+                directoriesToTimestamp
+                    .sortedByDescending { it.first.path.count { char -> char == '/' } }
+                    .forEach { (directory, lastModified) -> directory.setLastModified(lastModified) }
 
                 toast(R.string.decompression_successful)
                 finish()

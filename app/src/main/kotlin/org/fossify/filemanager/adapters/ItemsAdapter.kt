@@ -100,6 +100,7 @@ import org.fossify.filemanager.dialogs.CompressAsDialog
 import org.fossify.filemanager.extensions.config
 import org.fossify.filemanager.extensions.isPathOnRoot
 import org.fossify.filemanager.extensions.isZipFile
+import org.fossify.filemanager.extensions.lastModifiedOrCurrentTimeMillis
 import org.fossify.filemanager.extensions.setAs
 import org.fossify.filemanager.extensions.setLastModified
 import org.fossify.filemanager.extensions.sharePaths
@@ -722,6 +723,7 @@ class ItemsAdapter(
                 ZipInputStream(BufferedInputStream(activity.getFileInputStreamSync(path)))
             zipInputStream.use {
                 try {
+                    val directoriesToTimestamp = ArrayList<Pair<File, Long>>()
                     var entry = zipInputStream.nextEntry
                     val zipFileName = path.getFilenameFromPath()
                     val newFolderName = zipFileName.subSequence(0, zipFileName.length - 4)
@@ -731,6 +733,14 @@ class ItemsAdapter(
 
                         val resolution = getConflictResolution(conflictResolutions, newPath)
                         val doesPathExist = activity.getDoesFilePathExist(newPath)
+                        val willExtract = !doesPathExist || resolution == CONFLICT_OVERWRITE
+                        if (willExtract && entry.isDirectory) {
+                            // Record the folder so its original timestamp can be restored
+                            // after all of its children have been written into it.
+                            directoriesToTimestamp.add(
+                                File(newPath) to entry.lastModifiedOrCurrentTimeMillis
+                            )
+                        }
                         if (doesPathExist && resolution == CONFLICT_OVERWRITE) {
                             val fileDirItem = FileDirItem(
                                 path = newPath,
@@ -760,6 +770,15 @@ class ItemsAdapter(
 
                         entry = zipInputStream.nextEntry
                     }
+
+                    // Apply folder timestamps deepest-first so a parent is never
+                    // refreshed by a later write to one of its children.
+                    directoriesToTimestamp
+                        .sortedByDescending { it.first.path.count { char -> char == '/' } }
+                        .forEach { (directory, lastModified) ->
+                            directory.setLastModified(lastModified)
+                        }
+
                     callback(true)
                 } catch (e: Exception) {
                     activity.showErrorToast(e)
